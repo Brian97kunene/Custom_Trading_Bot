@@ -170,13 +170,17 @@ if quote:
 elif symbol:
     st.caption("No live price for this symbol right now (market may be closed).")
 
+side = st.radio("Direction", ["BUY", "SELL"], horizontal=True,
+                help="BUY profits when the price rises. SELL (short) profits when it falls.")
 rules_ok = target_pct > 0 and trail_pct > 0
 if not rules_ok:
-    st.warning("Enter both a target % and a trailing stop % to enable Buy.")
-confirm_buy = st.checkbox(f"I confirm a DEMO buy of {lots:g} lot(s) of {symbol}, "
-                          f"target +{target_pct:g}%, trailing stop {trail_pct:g}%",
+    st.warning(f"Enter both a target % and a trailing stop % to enable {side}.")
+confirm_buy = st.checkbox(f"I confirm a DEMO {side} of {lots:g} lot(s) of {symbol}, "
+                          f"target {'+' if side == 'BUY' else '-'}{target_pct:g}%, "
+                          f"trailing stop {trail_pct:g}%",
                           disabled=not rules_ok)
-if st.button("Buy", type="primary", disabled=not (confirm_buy and rules_ok), width="stretch"):
-    res = run_mt5(x.place_buy_volume, symbol, lots, target_pct, trail_pct)
+if st.button(side.title(), type="primary", disabled=not (confirm_buy and rules_ok), width="stretch"):
+    place = x.place_buy_volume if side == "BUY" else x.place_sell_volume
+    res = run_mt5(place, symbol, lots, target_pct, trail_pct)
     if res:
         (st.success if res.ok else st.error)(res.message)
