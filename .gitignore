@@ -1,0 +1,8 @@
+.env
+*.env
+trade_rules.json
+__pycache__/
+*.pyc
+.vs/
+.venv/
+venv/
