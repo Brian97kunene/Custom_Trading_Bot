@@ -6,3 +6,13 @@ __pycache__/
 .vs/
 .venv/
 venv/
+
+strategy_state.json
+decisions.jsonl
+STOP_TRADING
+runner_out.log
+runner_err.log
+dashboard_out.log
+dashboard_err.log
+manager_out.log
+manager_err.log

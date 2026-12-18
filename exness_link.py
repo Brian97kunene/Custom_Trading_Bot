@@ -16,7 +16,14 @@ from dataclasses import dataclass
 import MetaTrader5 as mt5
 
 TERMINAL_PATH = r"C:\Program Files\MetaTrader 5\terminal64.exe"
-MAGIC = 20261215           # tags orders placed by this app
+# Every order is tagged with the source that placed it, using MT5's "magic number".
+# "phone" = the phone trading page (mobile_trade.py); "bot" = strategy_runner.py.
+# Orders placed outside this project use magic 0 and show as "other" in trade_sources.py.
+MAGIC = 20261215           # phone page; kept as before so older trades keep their tag
+BOT_MAGIC = 20261216       # strategy_runner.py
+DASHBOARD_MAGIC = 20261217 # trade section of the analysis dashboard (app.py)
+SOURCE_MAGIC = {"phone": MAGIC, "bot": BOT_MAGIC, "dashboard": DASHBOARD_MAGIC}
+MAGIC_SOURCE = {v: k for k, v in SOURCE_MAGIC.items()}
 DEVIATION_POINTS = 20      # max price slippage accepted on a market order
 MAX_POSITION_SHARE = 0.10  # one stock may use at most this share of the demo balance
 
@@ -102,7 +109,7 @@ def open_positions() -> list[dict]:
     return rows
 
 
-def close_position(ticket: int) -> OrderResult:
+def close_position(ticket: int, source: str = "phone") -> OrderResult:
     """Close a whole position at market. Demo accounts only (checked by connect())."""
     matches = [p for p in (mt5.positions_get() or []) if p.ticket == ticket]
     if not matches:
@@ -118,8 +125,8 @@ def close_position(ticket: int) -> OrderResult:
         "position": p.ticket,
         "price": tick.bid if is_buy else tick.ask,
         "deviation": DEVIATION_POINTS,
-        "magic": MAGIC,
-        "comment": "close from mobile app",
+        "magic": SOURCE_MAGIC[source],
+        "comment": f"{source} close",
         "type_time": mt5.ORDER_TIME_GTC,
         "type_filling": mt5.ORDER_FILLING_IOC,
     }
@@ -169,20 +176,23 @@ def _save_rule(ticket: int, rule: dict) -> None:
         json.dump(rules, f, indent=2)
 
 
-def place_buy_volume(symbol: str, lots: float, target_pct: float, trail_pct: float) -> OrderResult:
+def place_buy_volume(symbol: str, lots: float, target_pct: float, trail_pct: float,
+                     source: str = "phone") -> OrderResult:
     """Market BUY by lots. Target above entry, trailing stop below price. Demo accounts only."""
-    return _place_market(symbol, lots, target_pct, trail_pct, "BUY")
+    return _place_market(symbol, lots, target_pct, trail_pct, "BUY", source)
 
 
-def place_sell_volume(symbol: str, lots: float, target_pct: float, trail_pct: float) -> OrderResult:
+def place_sell_volume(symbol: str, lots: float, target_pct: float, trail_pct: float,
+                      source: str = "phone") -> OrderResult:
     """
     Market SELL (short) by lots. Target below entry, trailing stop above price.
     Demo accounts only.
     """
-    return _place_market(symbol, lots, target_pct, trail_pct, "SELL")
+    return _place_market(symbol, lots, target_pct, trail_pct, "SELL", source)
 
 
-def _place_market(symbol: str, lots: float, target_pct: float, trail_pct: float, side: str) -> OrderResult:
+def _place_market(symbol: str, lots: float, target_pct: float, trail_pct: float, side: str,
+                  source: str = "phone") -> OrderResult:
     """
     Every order must carry:
       target_pct: take-profit, as a percentage from the entry price, in the profit direction (set on the broker)
@@ -219,7 +229,7 @@ def _place_market(symbol: str, lots: float, target_pct: float, trail_pct: float,
     request = {
         "action": mt5.TRADE_ACTION_DEAL, "symbol": symbol, "volume": float(lots),
         "type": order_type, "price": price, "deviation": DEVIATION_POINTS,
-        "magic": MAGIC, "comment": f"{side.lower()} from app",
+        "magic": SOURCE_MAGIC[source], "comment": f"{source} {side.lower()}",
         "type_time": mt5.ORDER_TIME_GTC, "type_filling": mt5.ORDER_FILLING_IOC,
         "sl": float(stop), "tp": float(target),
     }
@@ -229,7 +239,8 @@ def _place_market(symbol: str, lots: float, target_pct: float, trail_pct: float,
         return OrderResult(False, f"Order not sent ({code}: {msg}).")
     if res.retcode != mt5.TRADE_RETCODE_DONE:
         return OrderResult(False, f"Broker rejected the order: {res.retcode} {res.comment}")
-    _save_rule(res.order, {"symbol": symbol, "side": side, "target_pct": target_pct, "trail_pct": trail_pct})
+    _save_rule(res.order, {"symbol": symbol, "side": side, "target_pct": target_pct, "trail_pct": trail_pct,
+                           "source": source})
     direction = "above" if side == "BUY" else "below"
     return OrderResult(True,
                        f"{side} filled: {lots:g} lot(s) of {symbol} at {res.price}. "
